@@ -45,15 +45,21 @@ class Bits {
     return this.length > 0
   }
   // Up to 24 bits, so the 32-bit accumulator never overflows.
-  read(n) {
+  peek(n) {
     while (this.count < n) {
-      if (!this.fill()) throw Error('Truncated bzip2 data')
+      if (this.position === this.length && !this.fill()) throw Error('Truncated bzip2 data')
       this.value = (this.value << 8) | this.buffer[this.position++]
       this.count += 8
     }
+    return this.value >>> (this.count - n)
+  }
+  skip(n) {
     this.count -= n
-    const result = (this.value >>> this.count) & ((1 << n) - 1)
     this.value &= (1 << this.count) - 1
+  }
+  read(n) {
+    const result = this.peek(n)
+    this.skip(n)
     return result
   }
   word() {
@@ -61,26 +67,46 @@ class Bits {
   }
 }
 
+const FAST = 10
+
+// Codes of up to FAST bits are looked up at once: fast[bits] is symbol * 32 + length.
 function huffmanTable(lengths) {
   const counts = new Int32Array(22)
   for (const length of lengths) counts[length]++
+  const fast = new Uint16Array(1 << FAST)
   const symbols = []
-  for (let length = 1; length <= 20; length++)
-    for (let i = 0; i < lengths.length; i++) if (lengths[i] === length) symbols.push(i)
-  return { counts, symbols: Uint16Array.from(symbols) }
+  let code = 0
+  for (let length = 1; length <= 20; length++) {
+    for (let i = 0; i < lengths.length; i++) {
+      if (lengths[i] !== length) continue
+      if (code >= 1 << length) throw Error('Invalid bzip2 code lengths')
+      if (length <= FAST) fast.fill(i * 32 + length, code << (FAST - length), (code + 1) << (FAST - length))
+      symbols.push(i)
+      code++
+    }
+    code <<= 1
+  }
+  return { counts, fast, symbols: Uint16Array.from(symbols) }
 }
 
-function decodeSymbol(bits, { counts, symbols }) {
-  let code = 0
+function decodeSymbol(bits, { counts, fast, symbols }) {
+  // Looking 20 bits ahead is safe: 80 bits follow the last code of every block.
+  const ahead = bits.peek(20)
+  const entry = fast[ahead >>> (20 - FAST)]
+  if (entry) {
+    bits.skip(entry & 31)
+    return entry >>> 5
+  }
   let first = 0
   let index = 0
   for (let length = 1; length <= 20; length++) {
-    code |= bits.read(1)
-    const count = counts[length]
-    if (code - first < count) return symbols[index + code - first]
-    index += count
-    first = (first + count) << 1
-    code <<= 1
+    const offset = (ahead >>> (20 - length)) - first
+    if (offset < counts[length]) {
+      bits.skip(length)
+      return symbols[index + offset]
+    }
+    index += counts[length]
+    first = (first + counts[length]) << 1
   }
   throw Error('Invalid bzip2 Huffman code')
 }
@@ -90,13 +116,14 @@ function readBlock(bits, last) {
   if (bits.read(1)) throw Error('Randomised bzip2 blocks are not supported')
   const origin = bits.read(24)
   const groups = bits.read(16)
-  const order = []
+  const order = new Uint8Array(256)
+  let used = 0
   for (let i = 0; i < 16; i++) {
     if (!(groups & (0x8000 >> i))) continue
-    const used = bits.read(16)
-    for (let j = 0; j < 16; j++) if (used & (0x8000 >> j)) order.push(i * 16 + j)
+    const row = bits.read(16)
+    for (let j = 0; j < 16; j++) if (row & (0x8000 >> j)) order[used++] = i * 16 + j
   }
-  if (!order.length) throw Error('Empty bzip2 alphabet')
+  if (!used) throw Error('Empty bzip2 alphabet')
   const tableCount = bits.read(3)
   const selectorCount = bits.read(15)
   if (tableCount < 2 || tableCount > 6 || !selectorCount) throw Error('Invalid bzip2 tables')
@@ -109,7 +136,7 @@ function readBlock(bits, last) {
     recent.unshift(table)
     selectors[i] = table
   }
-  const alphabet = order.length + 2
+  const alphabet = used + 2
   const tables = recent.map(() => {
     const lengths = new Uint8Array(alphabet)
     let length = bits.read(5)
@@ -154,7 +181,7 @@ function readBlock(bits, last) {
       if (size >= last.length) throw Error('Oversized bzip2 block')
       const position = symbol - 1
       const byte = order[position]
-      order.copyWithin(1, 0, position)
+      for (let k = position; k > 0; k--) order[k] = order[k - 1]
       order[0] = byte
       last[size++] = byte
     }
