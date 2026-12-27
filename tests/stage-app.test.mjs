@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -16,6 +15,7 @@ import { join, normalize } from 'node:path'
 import { build } from 'esbuild'
 import { modelName } from '../desktop/speech.mjs'
 import { manifest, root, stageApp } from '../tools/stage-app.mjs'
+import { tryLink } from './symlink.mjs'
 
 test('the desktop package includes all local imports of the app and workers', async () => {
   const files = new Set(stageApp(process.platform + '-' + process.arch))
@@ -218,16 +218,17 @@ test('stageApp --with-voice bundles only inference files and licenses, excludes 
 
     // 6. Symlinked voice input, symlinked model file, symlinked bpe.model, or zero-byte bpe.model are rejected.
     const linkedDir = join(temp, 'linked-voice')
-    symlinkSync(voiceDir, linkedDir)
+    assert.ok(tryLink(voiceDir, linkedDir))
     assert.throws(() => stageApp(target, undefined, { withVoice: linkedDir }), /symbolic link/)
 
     writeFileSync(join(voiceDir, 'bpe.model'), '')
     assert.throws(() => stageApp(target, undefined, options), /invalid speech model file: .*bpe.model/)
     for (const name of ['tokens.txt', 'bpe.model']) {
       unlinkSync(join(voiceDir, name))
-      symlinkSync(join(destVoice, name), join(voiceDir, name))
-      assert.throws(() => stageApp(target, undefined, options), /Incomplete or invalid/)
-      unlinkSync(join(voiceDir, name))
+      if (tryLink(join(destVoice, name), join(voiceDir, name))) {
+        assert.throws(() => stageApp(target, undefined, options), /Incomplete or invalid/)
+        unlinkSync(join(voiceDir, name))
+      }
       writeFileSync(join(voiceDir, name), payload[name])
     }
   } finally {

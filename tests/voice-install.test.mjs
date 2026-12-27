@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { modelFiles, modelName } from '../desktop/speech.mjs'
 import { installVoice, parseVoiceInstallArgs, resolveTarCommand } from '../tools/voice-install.mjs'
+import { tryLink } from './symlink.mjs'
 
 test('resolveTarCommand selects System32\\tar.exe on Windows when present and falls back safely', () => {
   assert.equal(
@@ -255,13 +256,13 @@ test('modelFiles rejects symlinks and zero-byte bpe.model', () => {
     assert.ok(modelFiles(real))
 
     const linkedDir = join(root, 'linked-dir')
-    symlinkSync(real, linkedDir)
+    assert.ok(tryLink(real, linkedDir))
     assert.equal(modelFiles(linkedDir), undefined)
 
     const withSymlinkFile = join(root, 'linked-file')
     mkdirSync(withSymlinkFile, { recursive: true })
     for (const f of ['tokens.txt', 'decoder.onnx', 'joiner.onnx']) writeFileSync(join(withSymlinkFile, f), 'ok')
-    symlinkSync(join(real, 'encoder.onnx'), join(withSymlinkFile, 'encoder.onnx'))
+    tryLink(join(real, 'encoder.onnx'), join(withSymlinkFile, 'encoder.onnx'))
     assert.equal(modelFiles(withSymlinkFile), undefined)
 
     const withEmptyBpe = join(root, 'empty-bpe')

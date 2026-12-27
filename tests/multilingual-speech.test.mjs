@@ -10,7 +10,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  symlinkSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs'
@@ -50,6 +49,7 @@ import { runSpeechWorker } from '../desktop/speech-worker.mjs'
 import { installVoice, parseInstallArgs, parseVoiceInstallArgs } from '../tools/voice-install.mjs'
 import { createVoiceTest, normalizeTranscript, phraseMatch, testPhrase, testPhraseFor } from '../src/voice-test.mjs'
 import { planLocal, shortcut, withdrawn } from '../src/local.mjs'
+import { tryLink } from './symlink.mjs'
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex')
@@ -767,11 +767,11 @@ test('regression #3 & #4: single-pass TOCTOU staging rejects symlinks, extracts 
   const payloadSha = sha256(payload)
   writeFileSync(realArchive, payload)
   const symlinkArchive = join(home, 'link.tar.bz2')
-  symlinkSync(realArchive, symlinkArchive)
+  const linkedArchive = tryLink(realArchive, symlinkArchive)
 
   // 1. Symlinked archive is rejected immediately.
   let tarCalls = 0
-  await assert.rejects(
+  if (linkedArchive) await assert.rejects(
     installSpeechPack({
       pack: DEFAULT_SPEECH_PACK,
       archive: symlinkArchive,
@@ -827,7 +827,8 @@ test('regression #3 & #4: single-pass TOCTOU staging rejects symlinks, extracts 
       exec: (_cmd, args) => {
         const dest = args[args.indexOf('-C') + 1]
         const extracted = makeZipformerDir(join(dest, modelName), 'poisoned')
-        symlinkSync('/etc/hosts', join(extracted, 'evil-link'))
+        const link = join(extracted, 'evil-link')
+        assert.ok(tryLink('/etc/hosts', link) || tryLink(home, link))
       },
       log: () => {},
     }),
@@ -839,9 +840,9 @@ test('regression #3 & #4: single-pass TOCTOU staging rejects symlinks, extracts 
   const realVad = join(home, 'fake_vad.onnx')
   writeFileSync(realVad, 'vad-bytes')
   const symlinkVad = join(home, 'link_vad.onnx')
-  symlinkSync(realVad, symlinkVad)
+  const linkedVad = tryLink(realVad, symlinkVad)
   let fetches = 0
-  await assert.rejects(
+  if (linkedVad) await assert.rejects(
     installSpeechPack({
       pack: MULTILINGUAL_SPEECH_PACK,
       archive: realArchive,

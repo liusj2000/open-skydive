@@ -7,7 +7,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,6 +32,7 @@ import { applySpeechHotwords, cjkPinyin, parseSpeechHotwords } from '../desktop/
 import { Qwen3Speech, Speech } from '../desktop/speech.mjs'
 import { SpeechPool } from '../desktop/speech-pool.mjs'
 import { runSpeechWorker } from '../desktop/speech-worker.mjs'
+import { tryLink } from './symlink.mjs'
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex')
@@ -89,7 +89,7 @@ test('Qwen3 pack metadata, aliases, hotwords sanitization, and file validation',
   // Symlinked tokenizer directory is rejected.
   const symTok = makeQwen3Dir(join(root, 'sym-tok'))
   rmSync(join(symTok, 'tokenizer'), { recursive: true, force: true })
-  symlinkSync(join(dir, 'tokenizer'), join(symTok, 'tokenizer'))
+  assert.ok(tryLink(join(dir, 'tokenizer'), join(symTok, 'tokenizer')))
   assert.equal(qwen3ModelFiles(symTok), undefined)
 
   // Explicit SKYDIVE_ASR_DIR resolves Qwen3 cleanly via resolveVoice().

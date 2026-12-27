@@ -33,6 +33,7 @@ import { collectBundledVoiceFiles, root } from '../tools/stage-app.mjs'
 import { parseBuildArgs } from '../tools/build-installers.mjs'
 import { parsePackageArgs } from '../tools/package-desktop.mjs'
 import { buildReleaseManifest, releaseAssetNames } from '../tools/release-manifest.mjs'
+import { tryLink } from './symlink.mjs'
 
 function writeMockModel(dir) {
   mkdirSync(dir, { recursive: true })
@@ -99,7 +100,7 @@ test('resolveVoice enforces strict SKYDIVE_ASR_DIR > user cache > bundled priori
         rmSync(cacheModel, { recursive: true, force: true })
         writeMockModel(cacheModel)
         rmSync(join(cacheModel, 'encoder.int8.onnx'))
-        symlinkSync(join(envDir, 'encoder.int8.onnx'), join(cacheModel, 'encoder.int8.onnx'))
+        tryLink(join(envDir, 'encoder.int8.onnx'), join(cacheModel, 'encoder.int8.onnx'))
       },
     ]
     for (const corrupt of damages) {
