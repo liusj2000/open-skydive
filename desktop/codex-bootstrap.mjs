@@ -5,20 +5,24 @@ import { execFile as execFileCb } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   chmodSync,
+  closeSync,
   createReadStream,
   existsSync,
   globSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { dirname, join, posix, resolve, sep, win32 } from 'node:path'
 import { promisify } from 'node:util'
+import { extractZip, readZipEntries } from './archive.mjs'
 
 const execFileAsync = promisify(execFileCb)
 
@@ -491,6 +495,19 @@ function findExtractedBinary(extractDir, binaryName) {
   throw bootstrapError('extractFailed', '组件包中未找到可执行的 Codex 程序')
 }
 
+// Windows before 10 1803 has no tar.exe to read the ZIP with.
+async function unzipWithoutTar(archivePath, extractDir, signal) {
+  const { size } = statSync(archivePath)
+  const fd = openSync(archivePath, 'r')
+  try {
+    checkArchiveEntriesSafe(readZipEntries(fd, size).map((entry) => entry.name))
+  } finally {
+    closeSync(fd)
+  }
+  mkdirSync(extractDir, { recursive: true, mode: 0o700 })
+  await extractZip(archivePath, extractDir, { size, signal })
+}
+
 async function extractAndInstall({
   archivePath,
   archiveType,
@@ -507,39 +524,49 @@ async function extractAndInstall({
   signal?.throwIfAborted()
   onProgress?.({ phase: 'extracting', percent: 100 })
   const tarCmd = resolveTarCommand({ platform, env, exists })
-  const listArgs = archiveType === 'zip' ? ['-tf', archivePath] : ['-tzf', archivePath]
-  let listOut
-  try {
-    const res = await execFile(tarCmd, listArgs, {
-      timeout: 30000,
-      maxBuffer: 4 * 1024 * 1024,
-      windowsHide: true,
-      signal,
-    })
-    listOut = String(res?.stdout || '')
-  } catch (err) {
-    if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')
-    throw bootstrapError('extractFailed', '无法读取组件压缩包目录')
-  }
-  const entries = listOut
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-  checkArchiveEntriesSafe(entries)
-
   const extractDir = join(tempDir, 'extract')
-  mkdirSync(extractDir, { recursive: true, mode: 0o700 })
-  const extractArgs = archiveType === 'zip' ? ['-xf', archivePath, '-C', extractDir] : ['-xzf', archivePath, '-C', extractDir]
-  try {
-    await execFile(tarCmd, extractArgs, {
-      timeout: 60000,
-      maxBuffer: 4 * 1024 * 1024,
-      windowsHide: true,
-      signal,
-    })
-  } catch (err) {
-    if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')
-    throw bootstrapError('extractFailed', '解压官方登录组件失败')
+  if (platform === 'win32' && tarCmd === 'tar' && archiveType === 'zip' && execFile === execFileAsync) {
+    try {
+      await unzipWithoutTar(archivePath, extractDir, signal)
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')
+      if (err?.code === 'unsafeArchive') throw err
+      throw bootstrapError('extractFailed', '解压官方登录组件失败')
+    }
+  } else {
+    const listArgs = archiveType === 'zip' ? ['-tf', archivePath] : ['-tzf', archivePath]
+    let listOut
+    try {
+      const res = await execFile(tarCmd, listArgs, {
+        timeout: 30000,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+        signal,
+      })
+      listOut = String(res?.stdout || '')
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')
+      throw bootstrapError('extractFailed', '无法读取组件压缩包目录')
+    }
+    const entries = listOut
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    checkArchiveEntriesSafe(entries)
+
+    mkdirSync(extractDir, { recursive: true, mode: 0o700 })
+    const extractArgs = archiveType === 'zip' ? ['-xf', archivePath, '-C', extractDir] : ['-xzf', archivePath, '-C', extractDir]
+    try {
+      await execFile(tarCmd, extractArgs, {
+        timeout: 60000,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+        signal,
+      })
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') throw bootstrapError('cancelled', '已取消准备登录组件')
+      throw bootstrapError('extractFailed', '解压官方登录组件失败')
+    }
   }
   signal?.throwIfAborted()
 

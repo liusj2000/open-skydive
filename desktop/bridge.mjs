@@ -17,6 +17,7 @@ import { createServer } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, win32 } from 'node:path'
 import { action } from '../src/actions.mjs'
+import { resolvePowerShellCommand } from './powershell.mjs'
 
 const MAX_BODY = 64 * 1024
 const MAX_DISCOVERY_BYTES = 4096
@@ -103,11 +104,11 @@ export function bridgeDiscoveryPath(options = {}) {
 let cachedLocalAdminSid
 function localAdminSid() {
   if (cachedLocalAdminSid) return cachedLocalAdminSid
-  const exe = win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   try {
     cachedLocalAdminSid = execFileSync(
-      exe,
-      ['-NoProfile', '-NonInteractive', '-Command', "[System.Security.Principal.SecurityIdentifier]::new('LA').Value"],
+      resolvePowerShellCommand(),
+      // ::new() needs PowerShell 5. Windows 7 ships with 2.0.
+      ['-NoProfile', '-NonInteractive', '-Command', "(New-Object System.Security.Principal.SecurityIdentifier 'LA').Value"],
       // A cold PowerShell launch can take more than five seconds on Windows CI.
       { encoding: 'utf8', windowsHide: true, timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] },
     ).trim()
@@ -173,7 +174,7 @@ export function defaultWindowsAcl() {
       const out = execFileSync('whoami', ['/user', '/fo', 'csv', '/nh'], {
         encoding: 'utf8',
         windowsHide: true,
-        timeout: 3000,
+        timeout: 15000, // Starting a process can take seconds on a busy or old computer.
       })
       const match = /"(S-1-\d+(?:-\d+)+)"/.exec(out) || /(S-1-\d+(?:-\d+)+)/.exec(out)
       if (!match) throw Error('Could not resolve current Windows user SID')

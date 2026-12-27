@@ -18,6 +18,7 @@ import {
 } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { resolvePowerShellCommand } from './powershell.mjs'
 
 const DEFAULT_REPO = 'Valen-Team/open-skydive'
 const DEFAULT_BASE_URL = `https://github.com/${DEFAULT_REPO}/releases`
@@ -797,7 +798,10 @@ export function createUpdater({
           '$ErrorActionPreference = "Stop"',
           'try {',
           '  Wait-Process -Id $OldPid -Timeout 30 -ErrorAction SilentlyContinue',
-          '  $hash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvariant()',
+          // Get-FileHash needs PowerShell 4. Windows 7 ships with 2.0.
+          '  $stream = [IO.File]::OpenRead($Installer)',
+          '  try { $digest = [Security.Cryptography.SHA256]::Create().ComputeHash($stream) } finally { $stream.Close() }',
+          '  $hash = [BitConverter]::ToString($digest).Replace("-", "").ToLowerInvariant()',
           '  if ($hash -ne $ExpectedSha) { throw "SHA-256 mismatch" }',
           '  $proc = Start-Process -FilePath $Installer -ArgumentList "/S /D=$InstallRoot" -Wait -PassThru',
           '  if ($proc.ExitCode -eq 0 -and (Test-Path -LiteralPath $TargetExe)) {',
@@ -812,7 +816,7 @@ export function createUpdater({
         { mode: 0o600 },
       )
       const child = spawnImpl(
-        'powershell.exe',
+        resolvePowerShellCommand({ env }),
         [
           '-NoProfile',
           '-NonInteractive',

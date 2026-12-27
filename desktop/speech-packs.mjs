@@ -26,6 +26,7 @@ import { basename, dirname, join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { downloadVoiceArchive, voiceArchiveUrl } from '../tools/voice-download.mjs'
+import { extractTarBz2 } from './archive.mjs'
 
 export const DEFAULT_SPEECH_PACK = 'zh-en'
 export const MULTILINGUAL_SPEECH_PACK = 'multilingual'
@@ -975,9 +976,11 @@ export async function installSpeechPack({
     if (signal?.aborted) throw Error('下载已取消')
 
     // Always extract ONLY from the verified private archive inside temp (zero TOCTOU).
-    exec(resolveTarCommand({ platform, env, exists }), ['-xjf', stagedArchive, '-C', temp], {
-      windowsHide: true,
-    })
+    const tar = resolveTarCommand({ platform, env, exists })
+    // Windows before 10 1803 has no tar.exe, and another tar on PATH may read "C:" as a host name.
+    if (platform === 'win32' && tar === 'tar' && exec === execFileSync)
+      await extractTarBz2(stagedArchive, temp, { signal })
+    else exec(tar, ['-xjf', stagedArchive, '-C', temp], { windowsHide: true })
 
     const candidateDir =
       findExtractedModelDir(temp, spec.modelName, validate, stagedVad ? { vadPath: stagedVad } : {}) ||

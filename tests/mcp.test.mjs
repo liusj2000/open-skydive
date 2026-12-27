@@ -485,7 +485,7 @@ test('captureNative enables Per-Monitor-V2 DPI awareness, windowsHide, escaping 
     },
   })
 
-  assert.equal(calls.exec.cmd, 'powershell')
+  assert.match(calls.exec.cmd, /(?:^|\\)(?:pwsh|powershell)\.exe$/)
   assert.deepEqual(calls.exec.args.slice(0, 3), ['-NoProfile', '-NonInteractive', '-Command'])
   assert.equal(calls.exec.opts.windowsHide, true)
   assert.equal(calls.exec.opts.signal, ac.signal)

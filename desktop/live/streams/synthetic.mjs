@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { resolvePowerShellCommand } from '../../powershell.mjs'
 
 // Only the fixed script is passed on the command line. User text stays on stdin.
 const script = String.raw`
@@ -23,13 +23,12 @@ try {
 export function synthesize(
   text,
   signal,
-  { platform = process.platform, systemRoot = process.env.SystemRoot, launch = spawn } = {},
+  { platform = process.platform, env = process.env, exists, launch = spawn } = {},
 ) {
   if (platform !== 'win32' || text.length > 300) throw Error('模拟语音仅支持 Windows，最多 300 个字符')
   return new Promise((resolve, reject) => {
-    const exe = join(systemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     const child = launch(
-      exe,
+      resolvePowerShellCommand({ env, exists }),
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       {
         windowsHide: true,

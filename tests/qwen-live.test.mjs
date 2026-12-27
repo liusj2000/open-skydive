@@ -316,7 +316,7 @@ test('synthetic input uses the Windows fallback and passes text only via stdin',
     })
     return child
   }
-  const runtime = { platform: 'win32', systemRoot: '', launch }
+  const runtime = { platform: 'win32', env: {}, exists: (file) => !file.endsWith('pwsh.exe'), launch }
   assert.deepEqual(await synthesize(text, undefined, runtime), Buffer.from([1, 2]))
   assert.throws(() => synthesize('x'.repeat(301), undefined, runtime))
   assert.throws(() => synthesize(text, undefined, { platform: 'linux' }))

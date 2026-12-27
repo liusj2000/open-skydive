@@ -200,7 +200,7 @@ test('createUpdater verifies SHA-256, supports legacy release fallback, blocks T
     assert.deepEqual(postRestartApply, { action: 'restarting' })
     assert.equal(quitCount, 1)
     assert.equal(spawned.length, 1)
-    assert.equal(spawned[0].cmd, 'powershell.exe')
+    assert.match(spawned[0].cmd, /(?:^|\\)(?:pwsh|powershell)\.exe$/)
     const installRoot = join(dir, 'Programs', 'Open Skydive $1')
     assert.equal(spawned[0].args.at(-3), targetExe)
     assert.equal(spawned[0].args.at(-2), installRoot)

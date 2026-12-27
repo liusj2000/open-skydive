@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { win32 } from 'node:path'
 import { promisify } from 'node:util'
+import { resolvePowerShellCommand } from './powershell.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -97,15 +97,6 @@ export function ttsSubprocessEnv(env = process.env, platform = process.platform,
     if (typeof v === 'string' && v) clean[k] = v
   }
   return clean
-}
-
-export function resolvePowerShellCommand({ env = process.env, exists = existsSync } = {}) {
-  const systemRoot =
-    [readWindowsEnv(env, 'SystemRoot'), readWindowsEnv(env, 'WINDIR')]
-      .find((value) => typeof value === 'string' && value.trim())
-      ?.trim() || 'C:\\Windows'
-  const candidate = win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  return exists(candidate) ? candidate : 'powershell.exe'
 }
 
 export function isOfflineVoiceName(name) {
@@ -250,7 +241,7 @@ export async function probeLocalTts({
     try {
       const ps = resolvePowerShellCommand({ env, exists })
       const { stdout } = await exec(ps, ['-NoProfile', '-NonInteractive', '-Command', WIN_LIST_VOICES_SCRIPT], {
-        timeout: 8000,
+        timeout: 15000, // A cold PowerShell 7 start is slower than Windows PowerShell.
         windowsHide: true,
         env: cleanEnv,
       })

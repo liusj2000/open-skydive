@@ -15,6 +15,7 @@ import { bridgeDiscoveryPath, defaultBridgeDir, overlayActions, readBridgeDiscov
 import { isLoopbackUrl, isPrivateNetworkUrl } from './chat-vision.mjs'
 import { choiceAnswer } from './decision-answer.mjs'
 import { createOcrReader, resolveLabel, tesseractEnv } from './ocr.mjs'
+import { resolvePowerShellCommand } from './powershell.mjs'
 import { FrameDeltaSession } from './frame-delta.mjs'
 import { recognizeRegionDelta, cropFrame } from './ocr-region-delta.mjs'
 import * as localDeltaCodec from './frame-delta-codec.mjs'
@@ -149,7 +150,7 @@ export async function captureNative(
         `$bmp.Save('${escaped}',[System.Drawing.Imaging.ImageFormat]::Jpeg);`,
         '$g.Dispose();$bmp.Dispose();',
       ].join(' ')
-      await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      await run(resolvePowerShellCommand(), ['-NoProfile', '-NonInteractive', '-Command', ps], {
         signal,
         timeout: 10000,
         windowsHide: true,
