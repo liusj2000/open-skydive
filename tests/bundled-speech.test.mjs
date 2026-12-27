@@ -285,6 +285,8 @@ test('CLI flags and release manifest stay consistent with canonical filenames fo
   assert.equal(signed.sign, true)
   assert.equal(signed.withVoice, '/tmp/voice')
   assert.throws(() => parseBuildArgs(['linux-x64', '--sign']), /requires darwin-arm64/)
+  assert.equal(parseBuildArgs(['win32-x64', '/tmp/electron.zip', '--portable']).portable, true)
+  assert.throws(() => parseBuildArgs(['linux-x64', '/tmp/electron.zip', '--portable']), /requires win32-x64/)
   assert.throws(() => parseBuildArgs(['darwin-arm64']), /Electron ZIP/)
   assert.deepEqual(parseBuildArgs(['darwin-arm64', '/tmp/electron.zip', '--check', '--with-voice', '/tmp/voice']), {
     target: 'darwin-arm64',

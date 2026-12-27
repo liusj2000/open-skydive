@@ -183,6 +183,8 @@ The cross-build checks files and produces an NSIS installer. Test installation, 
 
 You can also build on Windows x64 itself. Put NSIS (`makensis.exe`) on `PATH`; `unzip` is not needed. After `npm ci`, run the same two `package:installer` commands without `SKYDIVE_NATIVE_MODULES`. The staged app is started once as a check.
 
+Append `--portable` to write `Open-Skydive-<version>-windows-x64-portable.zip` instead of the installer. NSIS is not needed. Extract the ZIP and start `Open Skydive.exe` inside it. Settings stay in `%APPDATA%\Open Skydive` and speech packs in `.cache\open-skydive` in the home folder. **Check for updates** opens the release page for a portable copy, because updates run the installer.
+
 ### Linux x64
 
 Use a glibc host with `unzip` and `dpkg-deb` for the Debian package. For the portable archive, use GNU tar, gzip and the installed Linux Electron distribution.

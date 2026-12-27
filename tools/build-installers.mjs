@@ -1,4 +1,5 @@
 // Usage: node tools/build-installers.mjs darwin-arm64|win32-x64|linux-x64 electron.zip [--check] [--with-voice <archive-or-dir>]
+// Windows without an installer: add --portable to win32-x64 for a ZIP to extract and run
 // Signed Mac: npm run package:mac:signed [-- --with-voice <archive-or-dir>]
 import { execFileSync } from 'node:child_process'
 import {
@@ -25,11 +26,13 @@ import { fileURLToPath } from 'node:url'
 import { extractZip } from '../desktop/archive.mjs'
 import { modelName } from '../desktop/speech.mjs'
 import { root, manifest, sha256, stageApp, verifyElectron } from './stage-app.mjs'
+import { writeZip } from './zip.mjs'
 
 export function parseBuildArgs(argv = []) {
   const positional = []
   let check = false
   let sign = false
+  let portable = false
   let withVoice = null
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
@@ -37,6 +40,8 @@ export function parseBuildArgs(argv = []) {
       check = true
     } else if (arg === '--sign') {
       sign = true
+    } else if (arg === '--portable') {
+      portable = true
     } else if (arg === '--with-voice' || arg.startsWith('--with-voice=')) {
       const value = arg.includes('=') ? arg.slice('--with-voice='.length) : argv[++i]
       if (!value || value.startsWith('--')) throw Error('Missing value for --with-voice')
@@ -51,12 +56,13 @@ export function parseBuildArgs(argv = []) {
   const mac = target === 'darwin-arm64'
   const win = target === 'win32-x64'
   if (sign && !mac) throw Error('--sign requires darwin-arm64')
+  if (portable && !win) throw Error('--portable requires win32-x64')
   if ((!mac && !win && target !== 'linux-x64') || (!input && !sign) || extra) {
     throw Error(
-      'Expected darwin-arm64, win32-x64 or linux-x64 and a path to the official Electron ZIP [--check] [--with-voice <archive-or-dir>]',
+      'Expected darwin-arm64, win32-x64 or linux-x64 and a path to the official Electron ZIP [--check] [--portable] [--with-voice <archive-or-dir>]',
     )
   }
-  return { target, input, check, withVoice, sign }
+  return { target, input, check, withVoice, sign, ...(portable && { portable }) }
 }
 
 async function macRuntime() {
@@ -83,7 +89,7 @@ function developerIdentities() {
 }
 
 async function runCli() {
-  const { target, input, check, withVoice, sign: signedMac } = parseBuildArgs(process.argv.slice(2))
+  const { target, input, check, withVoice, portable, sign: signedMac } = parseBuildArgs(process.argv.slice(2))
   const mac = target === 'darwin-arm64'
   const win = target === 'win32-x64'
   const windowsHost = process.platform === 'win32'
@@ -108,9 +114,7 @@ async function runCli() {
   const tools = mac
     ? ['ditto', 'plutil', 'codesign', 'pkgbuild']
     : win
-      ? windowsHost
-        ? ['makensis']
-        : ['unzip', 'makensis']
+      ? [...(windowsHost ? [] : ['unzip']), ...(portable ? [] : ['makensis'])]
       : ['unzip', 'dpkg-deb']
   for (const command of tools) {
     if (
@@ -331,6 +335,12 @@ async function runCli() {
         '',
       ].join('\r\n'),
     )
+    if (portable) {
+      const stem = base + '-windows-x64-portable'
+      writeZip(payload, join(dir, stem + '.zip'), stem)
+      await deliver(join(dir, stem + '.zip'), stem + '.zip')
+      return
+    }
     // Delete exactly the installed files, preserving local settings and any extra files.
     const commands = []
     function collect(folder) {

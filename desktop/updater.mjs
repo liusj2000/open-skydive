@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, win32 } from 'node:path'
 import { resolvePowerShellCommand } from './powershell.mjs'
 
 const DEFAULT_REPO = 'Valen-Team/open-skydive'
@@ -102,7 +102,15 @@ export function detectInstallTarget({
   }
   if (platform === 'win32' && arch === 'x64') {
     const installRoot = dirname(execPath)
-    const canInstallInPlace = Boolean(isPackaged && /\.exe$/i.test(execPath) && isWritable(installRoot, access))
+    // Updates run the installer, which adds shortcuts and an uninstall entry.
+    // Leave an extracted portable copy alone and link to the release instead.
+    let installed = false
+    try {
+      installed = stat(win32.join(installRoot, 'Uninstall.exe')).isFile()
+    } catch {}
+    const canInstallInPlace = Boolean(
+      isPackaged && installed && /\.exe$/i.test(execPath) && isWritable(installRoot, access),
+    )
     return {
       assetKey: 'win32-x64-exe',
       canInstallInPlace,

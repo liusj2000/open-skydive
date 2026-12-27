@@ -61,15 +61,27 @@ test('detectInstallTarget only allows in-place replacement on writable packaged 
   assert.equal(linuxPortable.assetKey, 'linux-x64-tar')
   assert.equal(linuxPortable.canInstallInPlace, true)
 
-  const winUser = detectInstallTarget({
+  const windows = {
     platform: 'win32',
     arch: 'x64',
     isPackaged: true,
     execPath: 'C:\\Users\\alice\\AppData\\Local\\Programs\\Open Skydive\\Open Skydive.exe',
     access: () => {},
+  }
+  const winUser = detectInstallTarget({
+    ...windows,
+    stat: (file) => ({ isFile: () => file.endsWith('\\Uninstall.exe') }),
   })
   assert.equal(winUser.assetKey, 'win32-x64-exe')
   assert.equal(winUser.canInstallInPlace, true)
+
+  const winPortable = detectInstallTarget({
+    ...windows,
+    stat: () => {
+      throw Error('ENOENT')
+    },
+  })
+  assert.equal(winPortable.canInstallInPlace, false)
 
   const devRun = detectInstallTarget({
     platform: 'darwin',
