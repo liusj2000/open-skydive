@@ -98,7 +98,7 @@ Keep the extracted files together. If your distribution blocks the user-namespac
 
 ### Download mirrors and offline launchers
 
-Downloads use GitHub directly by default and verify the pinned SHA-256 before extracting. Linux requires `tar` and `bzip2`. On Windows the installer prefers the system `tar.exe`.
+Downloads use GitHub directly by default and verify the pinned SHA-256 before extracting. Linux requires `tar` and `bzip2`. On Windows the installer prefers the system `tar.exe`. Windows versions without it (before Windows 10 1803) use the built-in reader in [`desktop/archive.mjs`](../desktop/archive.mjs).
 
 If GitHub is slow, set one of these environment variables before launching the app. Source builds also read them from the project’s `.env` file.
 
@@ -180,6 +180,8 @@ SKYDIVE_NATIVE_MODULES="$win_build/node_modules" npm run package:installer -- wi
 ```
 
 The cross-build checks files and produces an NSIS installer. Test installation, launch, input, speech and uninstall on Windows before relying on this build.
+
+You can also build on Windows x64 itself. Put NSIS (`makensis.exe`) on `PATH`; `unzip` is not needed. After `npm ci`, run the same two `package:installer` commands without `SKYDIVE_NATIVE_MODULES`. The staged app is started once as a check.
 
 ### Linux x64
 
