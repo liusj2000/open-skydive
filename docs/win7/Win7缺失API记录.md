@@ -8,7 +8,7 @@
 
 - 静态导入缺失 **0 个**，所以程序能启动。
 - 运行中动态查找的函数里，有 **16 个**在 Win7 + VxKex 下仍然没有。调用者都有退路，没有发现因此崩溃。
-- 另有 **1 组已有但没有真正实现**的函数（休眠/唤醒通知），对本程序有实际影响：电脑休眠时，程序收不到通知，不会按设计停止收听。
+- 另有 **1 组已有但没有真正实现**的函数（休眠/唤醒通知），已在 VxKex 12-27 版实现。原先写“程序收不到休眠通知”是错的，见下文更正。
 - 检查中还发现 VxKex 的 DPI 函数反复加载系统文件，属于效率和安全问题。
 - 约 58 个函数由 VxKex 提供，例如 `WaitOnAddress`、`ProcessPrng`、`GetDpiForMonitor`、`CreateDXGIFactory2`。没有 VxKex，程序不能运行。
 
@@ -47,10 +47,10 @@ VxKex 已经提供后两个。现在正因为缺少 `VirtualAlloc2`，V8 才走�
 | 函数 | VxKex 现状 | 对本程序的影响 |
 |---|---|---|
 | `PowerRegisterSuspendResumeNotification` 及取消函数 | 占位，返回“不支持” | esbuild 和 Node 忽略失败，无影响 |
-| `RegisterSuspendResumeNotification` 及取消函数 | 对窗口句柄总是失败；成功时返回的也不是句柄 | **Electron 收不到休眠/唤醒事件** |
+| `RegisterSuspendResumeNotification` 及取消函数 | 对窗口句柄总是失败；成功时返回的也不是句柄 | Electron 不受影响，见下面的更正 |
 | `MapViewOfFile3` | 接受占位符标志但做不到 | 目前不会被这样调用 |
 
-对本程序的影响：`desktop/main.mjs:4269` 起，程序在休眠时停止按键说话并更新托盘状态，唤醒后重新预热语音。收不到通知时，这些都不会发生。锁屏通知是另一条途径，不在此列。
+对本程序的影响：`desktop/main.mjs:4269` 起，程序在休眠时停止按键说话并更新托盘状态，唤醒后重新预热语音。**更正（12-27 安装后实测）**：Electron 45 的电源消息窗口 `Base_PowerMessageWindow` 是顶层窗口，能直接收到系统广播。模拟广播时，它正好收到一次休眠和一次唤醒，不依赖这组函数。真实的休眠还没有测。锁屏通知是另一条途径，不在此列。
 
 ## DPI 函数的问题
 
