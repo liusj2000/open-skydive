@@ -14,13 +14,15 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { extractZip } from '../desktop/archive.mjs'
 import { modelName } from '../desktop/speech.mjs'
 import { root, manifest, sha256, stageApp, verifyElectron } from './stage-app.mjs'
 
@@ -84,8 +86,9 @@ async function runCli() {
   const { target, input, check, withVoice, sign: signedMac } = parseBuildArgs(process.argv.slice(2))
   const mac = target === 'darwin-arm64'
   const win = target === 'win32-x64'
-  if (mac ? process.platform !== 'darwin' : process.platform !== 'linux')
-    throw Error('Run Mac builds on macOS and Windows/Linux builds on Linux')
+  const windowsHost = process.platform === 'win32'
+  if (process.platform !== (mac ? 'darwin' : 'linux') && !(win && windowsHost))
+    throw Error('Run Mac builds on macOS, Linux builds on Linux and Windows builds on Linux or Windows')
   const identities = signedMac && developerIdentities()
   const zip = input ? resolve(input) : await macRuntime()
   const { version } = manifest
@@ -105,13 +108,15 @@ async function runCli() {
   const tools = mac
     ? ['ditto', 'plutil', 'codesign', 'pkgbuild']
     : win
-      ? ['unzip', 'makensis']
+      ? windowsHost
+        ? ['makensis']
+        : ['unzip', 'makensis']
       : ['unzip', 'dpkg-deb']
   for (const command of tools) {
     if (
-      !process.env.PATH.split(':').some((dir) => {
+      !process.env.PATH.split(delimiter).some((dir) => {
         try {
-          accessSync(join(dir, command), constants.X_OK)
+          accessSync(join(dir, command + (windowsHost ? '.exe' : '')), constants.X_OK)
           return true
         } catch {
           return false
@@ -295,9 +300,10 @@ async function runCli() {
     await deliver(join(dir, dmg), dmg)
   }
 
-  function extractElectron(payload) {
+  async function extractElectron(payload) {
     mkdirSync(payload, { recursive: true })
-    exec('unzip', ['-q', zip, '-d', payload])
+    if (windowsHost) await extractZip(zip, payload, { size: statSync(zip).size })
+    else exec('unzip', ['-q', zip, '-d', payload])
     const resources = join(payload, 'resources')
     unlinkSync(join(resources, 'default_app.asar'))
     const app = join(resources, 'app')
@@ -307,8 +313,9 @@ async function runCli() {
 
   async function buildWindows(dir) {
     const payload = join(dir, 'payload')
-    extractElectron(payload)
+    const { app, resources } = await extractElectron(payload)
     renameSync(join(payload, 'electron.exe'), join(payload, 'Open Skydive.exe'))
+    if (windowsHost) smoke(join(payload, 'Open Skydive.exe'), app, resources)
     copy(icon, join(dir, 'icon.ico'))
     copy(icon, join(payload, 'icon.ico'))
     write(
@@ -347,7 +354,7 @@ async function runCli() {
   async function buildLinux(dir) {
     const tree = join(dir, 'deb')
     const payload = join(tree, 'opt/open-skydive')
-    const { app, resources } = extractElectron(payload)
+    const { app, resources } = await extractElectron(payload)
     const binary = join(payload, 'open-skydive')
     renameSync(join(payload, 'electron'), binary)
     for (const f of [binary, join(payload, 'chrome_crashpad_handler')]) chmodSync(f, 0o755)
