@@ -23,6 +23,7 @@ import { open } from 'node:fs/promises'
 import { dirname, join, posix, resolve, sep, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import { extractZip, readZipEntries } from './archive.mjs'
+import { removeTree } from './remove-tree.mjs'
 
 const execFileAsync = promisify(execFileCb)
 
@@ -697,7 +698,7 @@ export async function prepareCodexBinary({
     }
   } finally {
     try {
-      rmSync(tempDir, { recursive: true, force: true })
+      removeTree(tempDir)
     } catch {}
   }
 }
@@ -758,7 +759,7 @@ export async function importCodexArchive({
     }
   } finally {
     try {
-      rmSync(tempDir, { recursive: true, force: true })
+      removeTree(tempDir)
     } catch {}
   }
 }

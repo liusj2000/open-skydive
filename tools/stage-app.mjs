@@ -97,6 +97,7 @@ const sources = {
     'landmarks.mjs',
     'local-discovery.mjs',
     'local-guide.mjs',
+    'remove-tree.mjs',
     'selection.mjs',
     'setup.mjs',
     'single-instance.mjs',

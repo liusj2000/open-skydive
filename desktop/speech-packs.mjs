@@ -18,7 +18,6 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  rmSync,
 } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -27,6 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { downloadVoiceArchive, voiceArchiveUrl } from '../tools/voice-download.mjs'
 import { extractTarBz2 } from './archive.mjs'
+import { removeTree } from './remove-tree.mjs'
 
 export const DEFAULT_SPEECH_PACK = 'zh-en'
 export const MULTILINGUAL_SPEECH_PACK = 'multilingual'
@@ -793,7 +793,7 @@ function atomicInstallDirectory(stagedDir, target, backup, swap) {
     }
     throw error
   }
-  rmSync(backup, { recursive: true, force: true })
+  removeTree(backup)
 }
 
 export async function installSpeechPack({
@@ -867,7 +867,7 @@ export async function installSpeechPack({
       log('离线语音归档下载完成', dest)
       return { installed: true, pack: spec.id, file: dest }
     } finally {
-      rmSync(temp, { recursive: true, force: true })
+      removeTree(temp)
     }
   }
 
@@ -1022,6 +1022,6 @@ export async function installSpeechPack({
     return { installed: true, pack: spec.id, dir: resolvedTarget }
   } finally {
     // A failed rollback can leave the only working copy in this directory.
-    if (!lstatSync(backup, { throwIfNoEntry: false })) rmSync(temp, { recursive: true, force: true })
+    if (!lstatSync(backup, { throwIfNoEntry: false })) removeTree(temp)
   }
 }
