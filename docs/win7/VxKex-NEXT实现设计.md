@@ -1,12 +1,12 @@
 # VxKex-NEXT 实现设计：支持 Open Skydive 0.6.5
 
 **日期**：2026-12-27
-**状态**：等待用户确认。`D:\project\VxKex-NEXT` 还没有任何改动
-**依据**：《Win7 缺失 API 记录》。文中行号对应 VxKex-NEXT 提交 81ad5f4
+**状态**：用户已确认。A～E 已编码，64 位和 32 位测试通过，尚未安装和实机验收
+**依据**：《Win7 缺失 API 记录》（`F:\open-skydive\docs\win7`）。文中行号对应 VxKex-NEXT 提交 81ad5f4
 
 ## 结论
 
-Open Skydive 现在已经能运行，这些改动不是启动的前提。建议分两批做：
+Open Skydive 在改动之前就能运行，这些改动不是启动的前提。A～E 已全部实现，F 按确认结果不做：
 
 | 批次 | 内容 | 所在模块 | 好处 |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Open Skydive 现在已经能运行，这些改动不是启动的前提。建议�
 | 一 | C. `FlsGetValue2` | KxBase | 6 个组件都会查找它，实现很小 |
 | 二 | D. `IsUserCetAvailableInEnvironment` | KxBase | 如实回答“没有” |
 | 二 | E. `MFTEnum2` | KxDx | 能枚举视频编解码器 |
-| 二（可选） | F. `GetNetworkConnectivityHint` | KxNet | 好处小，要新增整个 iphlpapi 的转发 |
+| 不做 | F. `GetNetworkConnectivityHint` | KxNet | 好处小，要新增整个 iphlpapi 的转发 |
 
 明确不做的见“不实现的函数”。其中 `VirtualAlloc2` 补上反而会让程序出错。
 
@@ -47,7 +47,7 @@ Win7 会向所有顶层窗口广播 `WM_POWERBROADCAST`。沿用同一文件里�
 |---|---|---|
 | 窗口 | `HWND_MESSAGE` | **隐藏的顶层窗口**，否则收不到广播。样式 `WS_POPUP`，扩展样式 `WS_EX_TOOLWINDOW \| WS_EX_NOACTIVATE`，不显示 |
 | 处理的消息 | `PBT_POWERSETTINGCHANGE` | 只处理 `PBT_APMSUSPEND`(4)、`PBT_APMRESUMESUSPEND`(7)、`PBT_APMRESUMEAUTOMATIC`(0x12) |
-| 停止线程 | `WM_CLOSE` | 自定义消息 `WM_APP + 1`；忽略 `WM_CLOSE`。顶层窗口可能收到 `taskkill` 等外部程序发来的关闭消息，不能因此停掉通知 |
+| 停止线程 | 原为 `WM_CLOSE`，现在两种通知共用右边的做法 | 自定义消息 `WM_APP + 1`；忽略 `WM_CLOSE`。顶层窗口可能收到 `taskkill` 等外部程序发来的关闭消息，不能因此停掉通知 |
 
 ### 函数行为
 
@@ -56,11 +56,13 @@ Win7 会向所有顶层窗口广播 `WM_POWERBROADCAST`。沿用同一文件里�
 | 情况 | 结果 |
 |---|---|
 | `Flags` 不是 `DEVICE_NOTIFY_CALLBACK`，或任一指针、回调为空 | `ERROR_INVALID_PARAMETER` |
-| 进程没有加载 user32 | `ERROR_NOT_SUPPORTED`，与现在相同（原因见下） |
+| 进程没有加载 user32，或调用者持有加载器锁（即在 `DllMain` 里） | `ERROR_NOT_SUPPORTED`，与改动前相同（原因见下） |
 | 不能建窗口或线程 | 实际的错误代码，输出句柄为空 |
 | 成功 | `ERROR_SUCCESS`；事件发生时在后台线程上调用 `Callback(Context, 事件, NULL)` |
 
-不为控制台程序主动加载 user32：微软文档说明，控制台程序加载 user32 后，不再收到注销和关机的控制台事件。esbuild 这类程序本来就忽略注册失败，保持现状更安全。
+不为控制台程序主动加载 user32：微软文档说明，控制台程序加载 user32 后，不再收到注销和关机的控制台事件。esbuild 这类程序本来就忽略注册失败，保持现状更安全。实测 Win7 上加载 `KxMi.dll` 本身就会带入 user32，所以这个检查目前不会起作用，只作为保护。
+
+调用者持有加载器锁时，新线程无法启动，等待它会死锁，所以也返回“不支持”。
 
 `PowerUnregisterSuspendResumeNotification(Handle)`：句柄不在登记表里返回 `ERROR_INVALID_HANDLE`；否则停止线程并释放。返回后不再回调。在回调里取消自己时不等待，避免死锁。
 
@@ -85,7 +87,7 @@ Win7 会向所有顶层窗口广播 `WM_POWERBROADCAST`。沿用同一文件里�
 ### 改动文件
 
 - `KxMi\powrprof.c`：把现有线程、登记表改为两种通知共用，新增上述函数。`LoadUser32` 的函数表按需增加。
-- `KxMi.h`、`kxmi.def`：如需给 KxUser 用的内部函数，在此声明。
+- `KxMi.h`、`kxmi.def`：新增只给 KxUser 用的 `KxMiRegisterSuspendResumeWindow`。因此 KxUser 和 KxMi 必须一起更新。
 - `KxUser\pwrnotfy.c`、`KxUser.h`：修正返回类型和两种标志的处理。
 
 ## B. DPI 函数只查找一次
@@ -101,23 +103,22 @@ Win7 会向所有顶层窗口广播 `WM_POWERBROADCAST`。沿用同一文件里�
 `scaling.c:616` 的 `GetNewerUser32Function` 已经是正确写法：不是新系统就直接返回空，加载失败也返回空。把它扩展为整个 KxUser 共用：
 
 ```c
-// 只有 Windows 8 及以后才查找；结果保存，每个函数最多查一次。
-FARPROC KxUserGetNewerFunction(
-	IN		PCWSTR				DllName,		// L"user32.dll" 或 L"shcore.dll"
-	IN		PCSTR				FunctionName,
-	IN OUT	PNEWER_FUNCTION		Cache);			// 每个调用处一个静态变量
+FARPROC GetNewerFunction(
+	IN	PCWSTR	DllName,		// L"user32.dll" 或 L"shcore.dll"
+	IN	PCSTR	FunctionName);
 ```
 
-- `KexShouldUseWorkaroundsForNewerWindows()` 为假：立即返回空，不加载、不写日志。
-- 为真：第一次加载并查找，把结果写入缓存；找到时不释放系统文件，保证指针有效。
-- 缓存区分“没查过”和“查过，没有”。多个线程同时首次调用时得到相同结果，所以只需原子写入，不加锁。
+- Win7 上立即返回空：不加载、不查找、不写日志。
+- 新系统上，两个系统文件各只加载一次并一直保留，保证返回的指针有效。
 - 加载失败时不调用 `GetProcAddress`。
+
+原设计让每个调用处再缓存一次函数地址。编码时去掉了：Win7 上用不到，新系统上也只省一次查找，代码却要多 23 个静态变量。
 
 23 处全部改用它，查不到之后的 Win7 处理保持不变。
 
 ### 改动文件
 
-`KxUser\scaling.c`、`sysmetrc.c`、`pointer.c`、`kxuserp.h`。不改变任何导出。
+`KxUser\loadsyslib.c`、`scaling.c`、`sysmetrc.c`、`pointer.c`、`kxuserp.h`。不改变任何导出。
 
 ## C. `FlsGetValue2`
 
@@ -154,15 +155,18 @@ KXBASEAPI PVOID WINAPI FlsGetValue2(
 |---|---|
 | 输出指针为空 | `E_POINTER` |
 | 属性为空 | 直接调用 `MFTEnumEx` |
-| 属性里有 `MFT_ENUM_ADAPTER_LUID`，标志只要求硬件组件 | Win7 不能把硬件编解码器对应到显卡。返回 `S_OK`、数量 0、列表为空 |
-| 同上，标志还要求软件组件 | 去掉硬件标志后调用 `MFTEnumEx`，软件组件与显卡无关 |
+| 属性里有 `MFT_ENUM_ADAPTER_LUID`，但标志没有要求硬件组件 | `E_INVALIDARG`（微软文档规定，编码时补上） |
+| 同上，标志只要求硬件组件 | Win7 不能把硬件编解码器对应到显卡。返回 `S_OK`、数量 0、列表为空 |
+| 同上，标志同时要求硬件和软件组件 | 去掉硬件标志后调用 `MFTEnumEx`，软件组件与显卡无关 |
 | 其他属性 | 忽略，调用 `MFTEnumEx` |
 
-没有匹配时返回 `S_OK` 和 0 个，这与文档一致。编码前先核对 Win7 的 `MFTEnumEx` 在没有匹配时的返回值，不同就转换。
+没有匹配时返回 `S_OK` 和 0 个，这与文档一致。实测 Win7 的 `MFTEnumEx` 也是这样。
 
-改动文件：`KxDx` 新增 `mftenum.c`，以及 `.def`、`KxDx.vcxproj`、`.filters`。`MFPlat` 已经指向 kxdx。
+Windows 的 N 版没有 `mfplat.dll`，所以不静态导入，第一次调用时才取 `MFTEnumEx`。`MFT_ENUM_ADAPTER_LUID` 的值取自 Wine 的头文件，并在 `electron.exe` 中找到了相同的字节。
 
-## F. `GetNetworkConnectivityHint`（可选）
+改动文件：`KxDx\mfplat.c`、`kxdx.def`。`MFPlat` 已经指向 kxdx，不需要新文件。
+
+## F. `GetNetworkConnectivityHint`（不做）
 
 返回网络级别、是否按流量计费等信息。Chromium 在函数缺失时按“未知”处理并改用旧方法，工作正常。
 
@@ -172,7 +176,7 @@ KXBASEAPI PVOID WINAPI FlsGetValue2(
 - 计费信息 Win7 没有，返回“未知”，不能写成“不限流量”。
 - 要在 `redirects.h` 把 `iphlpapi` 指向 KxNet，并转发它的全部导出。iphlpapi 使用很广，转发漏一个就会让别的程序启动失败。
 
-风险大于好处，**建议不做**。
+风险大于好处，**已确认不做**。
 
 ## 不实现的函数
 
@@ -194,7 +198,7 @@ KXBASEAPI PVOID WINAPI FlsGetValue2(
 | A 回调注册 | 各种无效参数；向隐藏窗口发送 3 种事件，回调收到且参数正确；其他电源消息不回调；`WM_CLOSE` 后仍能收到；取消后不再回调；在回调里取消自己；重复取消 |
 | A 窗口注册 | 仅收消息的窗口收到一次；顶层窗口不重复；目标窗口销毁后不崩溃；目标线程忙时取消不死锁；返回值是能取消的句柄 |
 | A 控制台程序 | 没有加载 user32 时返回 `ERROR_NOT_SUPPORTED`，之后 user32 仍未加载 |
-| B | 测试程序自己导出一个假的 `GetDpiForMonitor`，确认不会被调用；各函数返回值与改动前相同；连续调用 1 万次，不再写日志；记录耗时 |
+| B | 测试程序自己导出 4 个同名的假函数，确认不会被调用；各函数的返回值与系统的显示设置一致；连续调用 1 万次，记录耗时 |
 | C | 正常值、空值、无效索引；最后错误代码前后不变；多线程各自的值 |
 | D | 返回 `FALSE` |
 | E | 与 `MFTEnumEx` 的结果一致；指定显卡时的各种标志；没有匹配时的返回值；内存能正常释放 |
@@ -203,42 +207,44 @@ KXBASEAPI PVOID WINAPI FlsGetValue2(
 
 现有的全部测试也要重新运行。
 
-## 验收
+### 结果（2026-12-27）
 
-1. x64 和 Win32 编译没有新增警告，所有测试通过。
-2. 用 `docx\vxkex-check-imports.ps1` 核对 Electron 45.7.0，静态缺失仍为 0。
-3. 安装新版后运行 Open Skydive：窗口、截屏、语音合成正常，`npm run test:desktop` 通过。
-4. 日志里不再有上表那些 DPI 函数的反复警告。
-5. 休眠再唤醒一次，程序停止按键说话并更新托盘状态。
-6. 再运行 VS Code、PowerShell 7、BetterSPICE，确认没有退步。
+- 完整编译：x64 和 Win32 都是 0 警告、0 错误。
+- 新测试 `skydive-api-test`：两种架构各 121 项通过，0 失败。
+- 不使用 user32 的控制台程序：各 2 项通过，1 项跳过（加载 KxMi 时 user32 已被带入）。
+- 用 `docx\vxkex-check-imports.ps1` 核对 Electron：静态导入缺失 0 个；延迟加载只缺 COMCTL32 的 345 号，与 VxKex 无关。
+- 原有的 6 组测试：两种架构全部通过，0 失败。
+- 用同一测试检查已安装的旧版，两种架构都确认它会误调用测试程序里的假函数。
+- `GetDpiForMonitor` 调用 1 万次：新版 24 毫秒（x64）。旧版因为误调用了假函数，没有可比的数据。
+- 与已安装版相比，导出没有减少。只增加 `FlsGetValue2`、`TlsGetValue2`、`IsUserCetAvailableInEnvironment`、`MFTEnum2` 和内部函数 `KxMiRegisterSuspendResumeWindow`。
+- 在已启用 VxKex 的进程里**还没有测**：进程中已有旧的 KxMi，新的 KxUser 加载不了。要整套安装后再测。
+
+## 安装包
+
+`D:\project\VxKex-NEXT\KexSetup_Release_1.2.3.2463_20261227_1901.exe`，SHA256 `9362991E6C3DEAD48924D0BD76396539D5A5A4BC7A4912CBF5982D45F515B147`。包内 40 个 DLL 与编译结果一致。没有运行过。
+
+安装前关闭使用 VxKex 的程序（VS Code、PowerShell 7 等），安装后重启电脑：新旧 DLL 混用时，KxUser 会加载失败。回滚用 `KexSetup_Release_1.2.3.2463_20261225_1321.exe`。
+
+## 安装后的验收
+
+1. 把 `test\win7-missing-api\skydive-x64.exe` 复制到 `%TEMP%`，对 `C:\Program Files\VxKex\Kex64` 运行；32 位版对 `Kex32` 运行。
+2. 运行 Open Skydive：窗口、截屏、语音合成正常，`npm run test:desktop` 通过。
+3. 日志里不再有 DPI 函数的反复警告。
+4. 休眠再唤醒一次，程序停止按键说话并更新托盘状态。
+5. 再运行 VS Code、PowerShell 7、BetterSPICE，确认没有退步。
 
 ## 风险
 
 | 风险 | 应对 |
 |---|---|
 | 隐藏的顶层窗口被别的程序枚举到，或影响程序退出 | 不显示、不进任务栏、忽略 `WM_CLOSE`；`WM_QUERYENDSESSION` 总是同意；测试进程能正常退出 |
-| 休眠通知生效后，其他 Chromium、Electron 程序行为改变 | 这是它们在新系统上的正常行为，但以前没在 Win7 上走过。验收第 6 步检查 |
+| 休眠通知生效后，其他 Chromium、Electron 程序行为改变 | 这是它们在新系统上的正常行为，但以前没在 Win7 上走过。安装后验收第 5 步检查 |
 | 有程序把旧返回值 `TRUE` 当作结果 | 句柄同样非零，判断成功的代码不受影响 |
 | KxUser 改动影响所有程序 | 只改查找方式，不改结果；测试比较改动前后的返回值 |
 | `FlsGetValue2` 出现后，C 运行库改走新路径 | 语义与旧函数相同，仅少改错误代码；6 个组件都在本程序中，可以直接验证 |
 
 ## 不改动系统的约定
 
-- 确认前不修改 `D:\project\VxKex-NEXT`。工作区里已有的未提交改动（`docx/当前工作.md`、`test/win7-apiset-test.cpp`、`f294.mjs`）不属于本次工作，不会动，也不会混进提交。
-- 编码后只编译和运行测试，不覆盖已安装的 VxKex，不改 IFEO 和版本伪装设置。
-- 新版由用户自己安装。安装前保留 1.2.3.2463，用于回滚。
-- A、B、C、D、E 分别提交，出问题可以单独撤回。
-
-## 实施顺序
-
-1. B：影响面最大，先做并比较前后结果。
-2. C、D：很小，一起做。
-3. A：最复杂，单独做。
-4. E。
-5. 全部测试，更新本文的结果，交给用户安装。
-
-## 需要确认
-
-1. 是否按 A～E 实施、F 不做。
-2. 是否同意不实现 `VirtualAlloc2` 等函数。
-3. 能否提供一台可以休眠的 Win7 电脑，用于验收第 5 步；没有的话，只能做到模拟测试。
+- 只编译和运行测试，没有覆盖已安装的 VxKex，没有改 IFEO 和版本伪装设置。
+- 新版由用户自己安装。
+- 工作区里已有的未提交改动（`docx/当前工作.md`、`test/win7-apiset-test.cpp`、`f294.mjs`）不属于本次工作，没有动，也没有混进提交。
